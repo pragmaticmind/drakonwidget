@@ -3,12 +3,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { test } = require("node:test");
+const DrakonText = require("./internal/drakon-text.js");
 
 const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-const context = vm.createContext({});
-vm.runInContext(html.match(/<script id="logic">([\s\S]*?)<\/script>/)[1], context);
-const DrakonText = context.DrakonText;
-const parse = (text) => JSON.parse(JSON.stringify(DrakonText.parse(text)));
+const parse = DrakonText.parse;
 const example = `drakon
   silhouette "Example default next branch" (claim)
     branch A
@@ -21,6 +19,24 @@ const example = `drakon
     branch C
     branch D
       action`;
+
+test("the internal module exposes only the parser and conversion helper without leaking globals", () => {
+  assert.deepEqual(Object.keys(DrakonText).sort(), ["parse", "toDrakonwidget"]);
+  assert.equal(Object.hasOwn(globalThis, "DrakonText"), false);
+});
+
+test("the browser script works without a DOM and matches the CommonJS module", () => {
+  const context = vm.createContext({});
+  const source = fs.readFileSync(path.join(__dirname, "internal", "drakon-text.js"), "utf8");
+  vm.runInContext(source, context);
+  const browserResult = context.DrakonText.parse(example);
+  const nodeResult = parse(example);
+  assert.deepEqual(JSON.parse(JSON.stringify(browserResult)), nodeResult);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(context.DrakonText.toDrakonwidget(browserResult.model))),
+    DrakonText.toDrakonwidget(nodeResult.model)
+  );
+});
 
 test("primitive and silhouette headers work without the drakon wrapper", () => {
   for (const wrapped of ["drakon\n  primitive Example (claim)\n    Do work", example]) {

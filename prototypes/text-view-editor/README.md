@@ -12,17 +12,23 @@ To open a walkthrough step directly, add `#s=<tab>&k=<step>` to the URL. For exa
 
 ## How it works
 
-1. **Text → Model.** `DrakonText.parse` turns the text into a Model in the ticket 03 shape and collects diagnostics. It lives in the `<script id="logic">` block, which is pure: no DOM access.
+1. **Text → Model.** `DrakonText.parse` turns the text into a Model in the ticket 03 shape and collects diagnostics. It lives in `internal/drakon-text.js`, which is pure: no DOM access.
 2. **Model → drakonwidget.** `DrakonText.toDrakonwidget` converts the Model into drakonwidget items.
 3. **Draw.** `libs/drakonwidget.js` draws the result, read-only.
 
-The page around the logic block is a thin shell:
+The page is a thin shell over the module:
 - the editor
 - buttons that insert snippets
 - a panel showing what the text says
 - the Problems list
 - the Model and drakonwidget JSON
 - the guided walkthroughs
+
+### Internal module
+
+`internal/drakon-text.js` contains the existing parser, diagnostics, graph helpers and Model → drakonwidget conversion. It has no DOM or renderer dependencies and is not a published package.
+
+The page loads it as a classic script, exposing `DrakonText` without requiring a server or build. Node consumers use `require("./internal/drakon-text.js")`, which returns the same two operations: `parse(text)` and `toDrakonwidget(model)`. Both return data; neither draws or updates the editor. Syntax and Model behavior are unchanged by the extraction.
 
 ## Syntax tested
 
@@ -66,6 +72,6 @@ silhouette "Example default next branch" (claim)
 
 Run `node --test prototypes/text-view-editor/text-view.test.cjs` from the repository root. Uses Node's built-in test runner, with no dependencies.
 
-The suite exercises `DrakonText.parse` and `DrakonText.toDrakonwidget`: optional wrappers, inline question jumps and their diagnostics, compatibility with indented outcomes, default transitions, explicit jumps, empty branches, disconnected and reachable cycles, partial question/case outcomes, loop exits, and the guided walkthroughs.
+The suite imports the internal module directly and exercises `DrakonText.parse` and `DrakonText.toDrakonwidget`: optional wrappers, inline question jumps and their diagnostics, compatibility with indented outcomes, default transitions, explicit jumps, empty branches, disconnected and reachable cycles, partial question/case outcomes, loop exits, and the guided walkthroughs. It also checks that the browser script loads without a DOM and matches the Node module.
 
 Run `node --test prototypes/text-view-editor/*.test.cjs` to include the headless browser regression. It requires `google-chrome` on PATH, or `CHROME_BIN` pointing to a Chrome/Chromium executable. It checks amber styling, click-to-line navigation, warning removal after editing, and continued Canvas rendering with all branches visible. Its temporary browser profile is removed afterwards.
