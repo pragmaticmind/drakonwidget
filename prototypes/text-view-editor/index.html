@@ -1,9 +1,11 @@
 <!DOCTYPE html>
 <!--
-  PROTOTYPE — throwaway. Ticket: .scratch/drakon-editor/issues/06-text-view-syntax-mock-ups.md
+  PROTOTYPE — throwaway. Tickets: .scratch/drakon-editor/issues/06-text-view-syntax-mock-ups.md
+  and .scratch/drakon-editor/issues/10-alignment-text-syntax-mock-ups.md
   Question: does the Text view syntax (ticket 05 + the amendments proposed on
   origin/prototype/text-syntax-mockups) parse into a sensible Model (ticket 03 shape)
-  and draw as the DRAKON Diagram the author meant?
+  and draw as the DRAKON Diagram the author meant? Ticket 10 extends this prototype with
+  diagramstyle compact and ~group-id~ alignment tags (ticket 04).
   Variant under test: one jump keyword. goto <branch> = address; goto @label = join (down)
   or arrow loop (up, decided from the drawing). join and repeat … again are gone; loop stays.
   Pipeline: text -> DrakonText.parse -> Model -> DrakonText.toDrakonwidget -> libs/drakonwidget.js
@@ -70,7 +72,8 @@
   further down or loops back up) and get exactly the drawing they meant? The <code>drakon</code> wrapper is optional;
   single-jump outcomes can be written <code>yes goto Branch</code> or <code>no goto @label</code>. Type on the left. The text is turned into the
   Model (ticket 03 shape) and drawn with drakonwidget on the right. Anything the text cannot express, or expresses wrongly, shows up under
-  <i>Problems</i>.</p>
+  <i>Problems</i>. Ticket 10 adds <code>diagramstyle compact</code> and the <code>~group-id~</code> alignment suffix; drakonwidget does not draw
+  them yet, so check the Model tab and the “Diagram style and alignment groups” walkthrough.</p>
 </header>
 
 <main>
@@ -524,6 +527,64 @@
           "    Done"
         ] }
       ]
+    },
+    {
+      name: "Diagram style and alignment groups",
+      desc: "Ticket 10: diagramstyle compact is a header-level setting, and a trailing ~group-id~ tags an Icon into an alignment group. A group used on one branch is inert; on two or more branches it is active, and active groups must agree on order.",
+      steps: [
+        { label: "1. diagramstyle compact", note: "A direct child of the header, independent of branch order. Check the Model tab: layout.compact is true. drakonwidget still draws the regular columns; packing them is the automatic layout algorithm, not designed yet.", text: [
+          "drakon",
+          "  silhouette \"Three approvers\" (claim)",
+          "    diagramstyle compact",
+          "    branch Approver A",
+          "      Approve the claim",
+          "    branch Approver B",
+          "      Approve the claim",
+          "    branch Approver C",
+          "      Approve the claim"
+        ] },
+        { label: "2. Two branches, one aligned step", note: "Both Icons carry ~review~, in either order with their [duration] suffix. Check the Model tab: layout.alignments has one active group spanning both branches.", text: [
+          "drakon",
+          "  silhouette \"Expense claim\" (claim)",
+          "    branch Employee",
+          "      Submit the claim",
+          "      Wait for approval ~review~ [1 day]",
+          "      Receive the decision",
+          "    branch Manager",
+          "      Review the claim [2 days] ~review~",
+          "      Decide"
+        ] },
+        { label: "3. Inert group (one member)", note: "~step-1~ is used once, so the group is inert: it changes nothing yet, but it is kept in layout.alignments (ticket 04).", text: [
+          "drakon",
+          "  silhouette \"Expense claim\" (claim)",
+          "    branch Employee",
+          "      Submit the claim ~step-1~",
+          "      Wait for approval",
+          "    branch Manager",
+          "      Review the claim"
+        ] },
+        { label: "4. Group becomes active", note: "Adding ~step-1~ to a second branch makes the group active. Compare the Model tab with the previous step: the same group id now spans two branches.", text: [
+          "drakon",
+          "  silhouette \"Expense claim\" (claim)",
+          "    branch Employee",
+          "      Submit the claim ~step-1~",
+          "      Wait for approval",
+          "    branch Manager",
+          "      Review the claim ~step-1~"
+        ] },
+        { label: "5. Cycle reported", note: "Branch One has ~intake~ before ~review~; branch Two reverses the order. Both groups span two branches, so they are active, and the disagreement is a Problem naming both groups and both branches.", text: [
+          "drakon",
+          "  silhouette \"Conflicting order\" (claim)",
+          "    branch One",
+          "      Open the case ~intake~",
+          "      Escalate ~review~",
+          "    branch Two",
+          "      Review first ~review~",
+          "      Open after ~intake~",
+          "    branch Three",
+          "      Done"
+        ] }
+      ]
     }
   ];
 
@@ -542,7 +603,9 @@
     ["Output", ["output What leaves"]],
     ["Insert", ["insert Other process -> other-process"]],
     ["Note", ["note: Why this matters"]],
-    ["[duration]", null]
+    ["[duration]", { suffix: " [2 days]" }],
+    ["~group~", { suffix: " ~step-1~" }],
+    ["diagramstyle compact", ["diagramstyle compact"]]
   ];
   var OPENS_BLOCK = /^(drakon|primitive|silhouette|branch|question|select|case|loop|yes|no)\b/i;
 
@@ -631,6 +694,8 @@
       f["Icons"] = Object.keys(counts).sort().map(function (t) { return counts[t] + " " + t; }).join(", ") || "none";
       f["goto @label"] = (parsed.info.joins || 0) + " join(s) down, " + (parsed.info.loops || 0) + " arrow loop(s) up";
       f["End"] = parsed.info.hasEnd ? "yes, the last branch reaches End" : "no, no path reaches the bottom";
+      f["Diagram style"] = parsed.info.compact ? "compact" : "regular (default)";
+      f["Alignment groups"] = parsed.info.alignments ? parsed.info.alignments + " group(s), " + parsed.info.activeAlignments + " active" : "none";
     } else {
       f["Diagram"] = "nothing yet, see Problems";
     }
@@ -680,8 +745,8 @@
     var lineStart = v.lastIndexOf("\n", pos - 1) + 1;
     var lineEnd = v.indexOf("\n", pos); if (lineEnd < 0) lineEnd = v.length;
     var cur = v.slice(lineStart, lineEnd);
-    if (!lines) { // duration suffix on the current line
-      textEl.value = v.slice(0, lineEnd) + " [2 days]" + v.slice(lineEnd);
+    if (lines && lines.suffix) { // a trailing suffix on the current line, e.g. [duration] or ~group~
+      textEl.value = v.slice(0, lineEnd) + lines.suffix + v.slice(lineEnd);
       update(); return;
     }
     var indent = /^ */.exec(cur)[0];

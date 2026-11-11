@@ -1,8 +1,8 @@
 # Prototype: live Text view editor
 
-Throwaway. This is part of the **Text view syntax mock-ups** ticket (`.scratch/drakon-editor/issues/06-text-view-syntax-mock-ups.md`) on the Drakon Editor wayfinder map.
+Throwaway. This started as the **Text view syntax mock-ups** ticket (`.scratch/drakon-editor/issues/06-text-view-syntax-mock-ups.md`) and now also carries the **Alignment text syntax mock-ups** ticket (`.scratch/drakon-editor/issues/10-alignment-text-syntax-mock-ups.md`) on the Drakon Editor wayfinder map.
 
-It answers this question: can a process owner write a Diagram as an indented outline and get exactly the drawing they meant?
+It answers two questions: can a process owner write a Diagram as an indented outline and get exactly the drawing they meant (ticket 06), and how are alignment groups and the `compact` layout option written in that same outline (ticket 10)?
 
 ## Run it
 
@@ -44,6 +44,8 @@ The syntax is ticket 05 plus the amendments recorded in ticket 06.
 - Guard shorthand: a question that lists a single `yes` or `no` block ending in `goto` puts that block on the side, and the following lines continue downwards.
 - `input`, `output`, `shelf <who>: <what>`, `insert <text> -> <id>`, `note:`, the `[duration]` suffix and `"literal"` lines are supported.
 - The old keywords `join`, `repeat` and `again` are flagged as Problems.
+- `diagramstyle compact` (ticket 10) is a direct child of the `silhouette`/`primitive` header, independent of branch order. `compact` is the only recognized value; it sets `layout.compact` on the Model. `diagramstyle` anywhere else is a Problem.
+- A trailing `~group-id~` suffix (ticket 10) tags an Icon into alignment group `group-id`, a single lowercase token with the same shape as `@name` labels. It may trail in either order with `[duration]`. A group used on one branch is **inert**; used on two or more branches it is **active** and is recorded in `layout.alignments`. A group can have at most one Icon per branch (a Problem otherwise), and active groups that disagree on order across branches report a cycle naming both groups and both branches. There is no text form for the Model's optional `label` yet; the `group-id` itself is the readable name.
 
 For example, the concise form below is equivalent to walkthrough “Silhouette and goto”, step 4. Branch B still gets one unreachable-branch warning:
 
@@ -67,6 +69,7 @@ silhouette "Example default next branch" (claim)
 - **No End is fine.** drakonwidget draws a Diagram with no End Icon (the `debounce` state machine) without trouble.
 - **drakonwidget fails on Models with gaps.** When the text has Problems, drakonwidget throws internal errors. The Canvas view therefore shows the first Problem, with its suggested fix, instead.
 - **Warnings are not drawing errors.** Unreachable branches stay visible. If drawing fails, the Canvas error panel uses an error diagnostic, never an unreachable-branch warning.
+- **drakonwidget does not draw `compact` or alignment groups.** Both ride along in the Model's `layout` section (check the Model tab); the Canvas view still draws the regular column layout, since the automatic layout algorithm that would honour them is a separate, undesigned fog item (ticket 04 point 9).
 
 ## Regression tests
 

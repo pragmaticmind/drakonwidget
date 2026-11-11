@@ -7,7 +7,7 @@ var DrakonText = (function () {
   var KEYWORDS = {
     drakon: 1, primitive: 1, silhouette: 1, branch: 1, action: 1, question: 1, yes: 1, no: 1,
     select: 1, "case": 1, loop: 1, "goto": 1, shelf: 1,
-    input: 1, output: 1, insert: 1
+    input: 1, output: 1, insert: 1, diagramstyle: 1
   };
   // Keywords from earlier drafts, now covered by goto @label. Flagged so they are not silently read as actions.
   var RETIRED = { join: "Write goto @name instead of join name.", repeat: "repeat … again is gone: put @name above the first step and loop back with goto @name.", again: "again is gone: loop back with goto @name." };
@@ -40,8 +40,18 @@ var DrakonText = (function () {
     var lab = /^@(\S+)$/.exec(body);
     if (lab) { node.kw = "@"; node.text = lab[1].toLowerCase(); return node; }
 
-    var dur = /^(.*\S)\s+\[([^\]]+)\]$/.exec(body);
-    if (dur) { body = dur[1]; node.duration = dur[2].trim(); }
+    // [duration] and ~group-id~ may trail in either order; strip each at most once.
+    for (;;) {
+      if (node.duration === undefined) {
+        var dur = /^(.*\S)\s+\[([^\]]+)\]$/.exec(body);
+        if (dur) { body = dur[1]; node.duration = dur[2].trim(); continue; }
+      }
+      if (node.group === undefined) {
+        var grp = /^(.*\S)\s+~(\S+)~$/.exec(body);
+        if (grp) { body = grp[1]; node.group = grp[2].toLowerCase(); continue; }
+      }
+      break;
+    }
 
     if (body.length >= 2 && body[0] === "\"" && body[body.length - 1] === "\"") {
       node.kw = "action"; node.text = unescapeText(body.slice(1, -1)); return node;
@@ -125,14 +135,29 @@ var DrakonText = (function () {
 
     var head = parseHeader(hdr.text);
     var kind = hdr.kw;
+
+    // diagramstyle is a Diagram-level setting, a direct child of the header, independent of
+    // branch order. Only "compact" is a recognized value today (ticket 04 point 4).
+    var compact = false, compactLine = null;
+    var bodyChildren = hdr.children.filter(function (n) {
+      if (n.kw !== "diagramstyle") return true;
+      if (n.children.length) diags.push(diag(n.line, "diagramstyle does not take indented lines."));
+      var value = n.text.trim().toLowerCase();
+      if (!value) diags.push(diag(n.line, "Write diagramstyle compact."));
+      else if (value !== "compact") diags.push(diag(n.line, "Unknown diagram style \u201c" + n.text.trim() + "\u201d. The only supported value is compact."));
+      else if (compactLine !== null) diags.push(diag(n.line, "diagramstyle is already set to compact (line " + compactLine + ")."));
+      else { compact = true; compactLine = n.line; }
+      return false;
+    });
+
     var branchDefs = [];
     if (kind === "primitive") {
-      hdr.children.forEach(function (n) {
+      bodyChildren.forEach(function (n) {
         if (n.kw === "branch") diags.push(diag(n.line, "A primitive has a single branch. Change primitive to silhouette to use branches."));
       });
-      branchDefs.push({ name: "", nodes: hdr.children.filter(function (n) { return n.kw !== "branch"; }), line: hdr.line });
+      branchDefs.push({ name: "", nodes: bodyChildren.filter(function (n) { return n.kw !== "branch"; }), line: hdr.line });
     } else {
-      hdr.children.forEach(function (n) {
+      bodyChildren.forEach(function (n) {
         if (n.kw === "branch") branchDefs.push({ name: n.text.trim(), nodes: n.children, line: n.line });
         else diags.push(diag(n.line, "Under silhouette, every line must sit inside a branch <name>."));
       });
@@ -140,7 +165,7 @@ var DrakonText = (function () {
     }
 
     var ctx = {
-      icons: {}, lineOf: {}, used: {}, labels: {}, branchByName: {}, jumps: [],
+      icons: {}, lineOf: {}, used: {}, labels: {}, branchByName: {}, jumps: [], groupMembers: {},
       diags: diags, kind: kind, exitRole: null
     };
 
@@ -188,6 +213,10 @@ var DrakonText = (function () {
 
     function put(node, icon) {
       if (node.duration) icon.duration = node.duration;
+      if (node.group) {
+        icon.group = node.group;
+        (ctx.groupMembers[node.group] = ctx.groupMembers[node.group] || []).push({ id: node.id, branch: node.branch, line: node.line });
+      }
       ctx.icons[node.id] = icon;
       ctx.lineOf[node.id] = node.line;
       return node.id;
@@ -308,7 +337,8 @@ var DrakonText = (function () {
         case "yes": case "no": diags.push(diag(n.line, n.kw + " only goes directly under a question.")); return next;
         case "case": diags.push(diag(n.line, "case only goes directly under a select.")); return next;
         case "branch": diags.push(diag(n.line, "branch only goes directly under silhouette.")); return next;
-        default: diags.push(diag(n.line, "“" + n.kw + "” is not allowed here.")); return next;
+        case "diagramstyle": diags.push(diag(n.line, "diagramstyle only goes directly under silhouette or primitive.")); return next;
+        default: diags.push(diag(n.line, "\u201c" + n.kw + "\u201d is not allowed here.")); return next;
       }
     }
 
@@ -316,6 +346,45 @@ var DrakonText = (function () {
       var last = i === branchDefs.length - 1;
       var first = buildSeq(b.nodes, last ? END : FALL + i, sub(ctx, { exitRole: null }));
       return { id: b.id, name: b.name, first: first, _line: b.line };
+    });
+
+    // Alignment groups (ticket 04): at most one Icon per branch; two or more branches makes
+    // a group active, and active groups must agree on order (a disagreement is a cycle).
+    var activeGroups = {};
+    Object.keys(ctx.groupMembers).forEach(function (gid) {
+      var seenBranch = {}, kept = [];
+      // Sort by line first: buildSeq builds statements in reverse, so put() records
+      // members out of text order. Checking in text order reports the later duplicate.
+      ctx.groupMembers[gid].slice().sort(function (x, y) { return x.line - y.line; }).forEach(function (m) {
+        if (seenBranch[m.branch] !== undefined) {
+          diags.push(diag(m.line, "Branch \u201c" + branchDefs[m.branch].name + "\u201d already has an Icon in group ~" + gid + "~. A group can have at most one Icon per branch."));
+          return;
+        }
+        seenBranch[m.branch] = true;
+        kept.push(m);
+      });
+      ctx.groupMembers[gid] = kept;
+      if (Object.keys(seenBranch).length >= 2) activeGroups[gid] = true;
+    });
+    var groupOrder = {};
+    branchDefs.forEach(function (b, bi) {
+      var tagged = [];
+      Object.keys(activeGroups).forEach(function (gid) {
+        ctx.groupMembers[gid].forEach(function (m) { if (m.branch === bi) tagged.push({ gid: gid, line: m.line }); });
+      });
+      tagged.sort(function (x, y) { return x.line - y.line; });
+      for (var i = 0; i < tagged.length; i++) {
+        for (var j = i + 1; j < tagged.length; j++) {
+          var a = tagged[i].gid, z = tagged[j].gid;
+          var fwd = a + "\u0000" + z, rev = z + "\u0000" + a;
+          if (groupOrder[rev] && groupOrder[rev] !== b.name) {
+            diags.push(diag(tagged[j].line,
+              "Groups ~" + a + "~ and ~" + z + "~ disagree on order: branch \u201c" + groupOrder[rev] + "\u201d has ~" + z + "~ before ~" + a + "~, but branch \u201c" + b.name + "\u201d has ~" + a + "~ before ~" + z + "~."));
+          } else if (!groupOrder[fwd]) {
+            groupOrder[fwd] = b.name;
+          }
+        }
+      }
     });
 
     // Resolve the sentinels: continue to the next branch, reach End, or goto @name.
@@ -405,6 +474,12 @@ var DrakonText = (function () {
     Object.keys(ctx.icons).sort(function (a, b) { return ctx.lineOf[a] - ctx.lineOf[b]; })
       .forEach(function (id) { icons[id] = ctx.icons[id]; });
 
+    var alignments = Object.keys(ctx.groupMembers).filter(function (gid) { return ctx.groupMembers[gid].length; })
+      .map(function (gid) {
+        var members = ctx.groupMembers[gid].slice().sort(function (x, y) { return x.branch - y.branch; });
+        return { id: gid, icons: members.map(function (m) { return m.id; }) };
+      });
+
     var model = {
       schemaVersion: "0.1",
       id: slug(head.name, "diagram"),
@@ -414,10 +489,21 @@ var DrakonText = (function () {
       icons: icons
     };
     if (head.params) model.params = head.params;
+    if (compact || alignments.length) {
+      model.layout = {};
+      if (compact) model.layout.compact = true;
+      if (alignments.length) model.layout.alignments = alignments;
+    }
 
     diags.sort(function (a, b) { return a.line - b.line; });
     var loops = ctx.jumps.filter(function (j) { return j.upward; }).length;
-    return { model: model, diagnostics: diags, info: { kind: kind, hasEnd: endUsed, joins: ctx.jumps.length - loops, loops: loops } };
+    return {
+      model: model, diagnostics: diags,
+      info: {
+        kind: kind, hasEnd: endUsed, joins: ctx.jumps.length - loops, loops: loops,
+        compact: compact, alignments: alignments.length, activeAlignments: Object.keys(activeGroups).length
+      }
+    };
   }
 
   // Edges that point at an Icon still on the walk stack are loop-backs.

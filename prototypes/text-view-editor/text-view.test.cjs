@@ -402,6 +402,119 @@ test("primitives retain their implicit End and invalid gotos remain errors", () 
   assert.ok(invalid.diagnostics.some((d) => /There is no branch/.test(d.message) && d.severity !== "warning"));
 });
 
+test("diagramstyle compact is a header-level setting independent of branch order", () => {
+  const { model, diagnostics, info } = parse(`drakon
+  silhouette Three approvers (claim)
+    diagramstyle compact
+    branch A
+      Approve
+    branch B
+      Approve`);
+  assert.deepEqual(diagnostics, []);
+  assert.equal(info.compact, true);
+  assert.deepEqual(model.layout, { compact: true });
+});
+
+test("diagramstyle rejects unknown values and duplicate lines", () => {
+  const unknown = parse(`primitive Example
+  diagramstyle fancy
+  Do work`);
+  assert.ok(unknown.diagnostics.some((d) => d.line === 2 && /Unknown diagram style/.test(d.message)));
+  const duplicate = parse(`primitive Example
+  diagramstyle compact
+  diagramstyle compact
+  Do work`);
+  assert.ok(duplicate.diagnostics.some((d) => d.line === 3 && /already set to compact/.test(d.message)));
+});
+
+test("diagramstyle only goes directly under the header", () => {
+  const { diagnostics } = parse(`silhouette Example
+  branch A
+    diagramstyle compact
+    Do work
+  branch B
+    Done`);
+  assert.ok(diagnostics.some((d) => d.line === 3 && /only goes directly under silhouette or primitive/.test(d.message)));
+});
+
+test("a trailing ~group-id~ tags an Icon into an alignment group, active once two branches share it", () => {
+  const inert = parse(`silhouette Claim
+  branch Employee
+    Submit the claim ~step-1~
+  branch Manager
+    Review the claim`);
+  assert.deepEqual(inert.diagnostics, []);
+  assert.equal(inert.info.alignments, 1);
+  assert.equal(inert.info.activeAlignments, 0);
+  assert.deepEqual(inert.model.layout.alignments, [{ id: "step-1", icons: [inert.model.branches[0].first] }]);
+
+  const active = parse(`silhouette Claim
+  branch Employee
+    Submit the claim ~step-1~
+  branch Manager
+    Review the claim ~step-1~`);
+  assert.deepEqual(active.diagnostics, []);
+  assert.equal(active.info.alignments, 1);
+  assert.equal(active.info.activeAlignments, 1);
+  assert.deepEqual(active.model.layout.alignments, [{
+    id: "step-1",
+    icons: [active.model.branches[0].first, active.model.branches[1].first]
+  }]);
+});
+
+test("a group can have at most one Icon per branch", () => {
+  const { diagnostics } = parse(`primitive Example
+  Submit the claim ~step-1~
+  Review the claim ~step-1~`);
+  assert.ok(diagnostics.some((d) => d.line === 3 && /at most one Icon per branch/.test(d.message)));
+});
+
+test("active groups that disagree on order across branches report a cycle", () => {
+  const { diagnostics } = parse(`silhouette Conflict
+  branch One
+    Open the case ~intake~
+    Escalate ~review~
+  branch Two
+    Review first ~review~
+    Open after ~intake~
+  branch Three
+    Done`);
+  const errors = diagnostics.filter((d) => d.severity !== "warning");
+  assert.equal(errors.length, 1);
+  assert.match(errors[0].message, /disagree on order/);
+  assert.ok(errors[0].message.includes("~review~"));
+  assert.ok(errors[0].message.includes("~intake~"));
+  assert.ok(errors[0].message.includes("\u201cOne\u201d"));
+  assert.ok(errors[0].message.includes("\u201cTwo\u201d"));
+});
+
+test("[duration] and ~group-id~ suffixes may appear in either order on the same line", () => {
+  const first = parse(`primitive Example
+  Review the claim [2 days] ~review~`);
+  const second = parse(`primitive Example
+  Review the claim ~review~ [2 days]`);
+  assert.deepEqual(first.diagnostics, []);
+  assert.deepEqual(second.diagnostics, []);
+  const firstIcon = first.model.icons[first.model.branches[0].first];
+  const secondIcon = second.model.icons[second.model.branches[0].first];
+  assert.equal(firstIcon.text, "Review the claim");
+  assert.equal(firstIcon.duration, "2 days");
+  assert.equal(firstIcon.group, "review");
+  assert.deepEqual(secondIcon, firstIcon);
+});
+
+test("toDrakonwidget ignores layout metadata without crashing", () => {
+  const { model } = parse(`drakon
+  silhouette Claim (c)
+    diagramstyle compact
+    branch Employee
+      Submit the claim ~step-1~
+    branch Manager
+      Review the claim ~step-1~`);
+  const canvas = DrakonText.toDrakonwidget(model);
+  assert.ok(Object.keys(canvas.items).length > 0);
+});
+
 // Read the existing examples as inputs; exercise only the public parser/adapter.
 const scenarioSource = html.match(/var SCENARIOS = ([\s\S]*?);\s*var SNIPPETS/)[1];
 const scenarios = JSON.parse(JSON.stringify(vm.runInNewContext("(" + scenarioSource + ")")));
@@ -412,7 +525,7 @@ for (const scenario of scenarios) {
       assert.ok(parsed.model);
       const canvas = DrakonText.toDrakonwidget(parsed.model);
       assert.ok(canvas.items);
-      if (scenario.name !== "Mistakes" && !/Loop drawn down|Loop with no way out|Typo/.test(step.label)) {
+      if (scenario.name !== "Mistakes" && !/Loop drawn down|Loop with no way out|Typo|Cycle reported/.test(step.label)) {
         assert.deepEqual(parsed.diagnostics.filter((d) => d.severity !== "warning"), []);
         const concise = step.text.join("\n").replace(/^(\s*)(yes|no)\n\1  goto ([^\n]+)/gm, "$1$2 goto $3");
         const inline = parse(concise);
