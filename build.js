@@ -30,7 +30,16 @@ function build_drakonwidget() {
         encoding
     );
 
-    const footer = "\n}";
+    // CommonJS export for npm; a plain <script> still gets the global createDrakonWidget.
+    const footer = [
+        "\n}",
+        "",
+        "if (typeof module !== \"undefined\" && module.exports) {",
+        "    module.exports = createDrakonWidget;",
+        "    module.exports.createDrakonWidget = createDrakonWidget;",
+        "}",
+        ""
+    ].join("\n");
 
     const content = [
         header,

@@ -17,6 +17,22 @@ DrakonWidget is a plain JavaScript file with no dependencies. You can use Drakon
 
 [drakonwidget.js](https://stepan-mitkin.github.io/drakonwidget/libs/drakonwidget.js)
 
+## npm
+
+```
+npm install drakonwidget
+```
+
+```javascript
+// CommonJS
+const createDrakonWidget = require("drakonwidget")
+// ES modules
+import createDrakonWidget from "drakonwidget"
+// or: import { createDrakonWidget } from "drakonwidget"
+```
+
+The package also ships the context-menu icons in `images/`. Serve them and set `config.imagePath` to their URL prefix (with a trailing slash), e.g. `"/node_modules/drakonwidget/images/"`.
+
 ## DrakonWidget is written in Drakon-JavaScript
 
 DrakonWidget is developed using the Drakon visual language in [drakon.tech.desktop](https://github.com/stepan-mitkin/drakon.tech.desktop). See the source modules in the __dtsrc__ folder.

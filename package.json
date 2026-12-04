@@ -1,24 +1,44 @@
 {
   "name": "drakonwidget",
-  "version": "1.4.4",
+  "version": "1.5.7",
   "description": "A JavaScript widget for viewing and editing drakon flowcharts",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/stepan-mitkin/drakonwidget.git"
-  },
   "keywords": [
     "drakon",
     "flowchart",
     "widget"
   ],
-  "author": "Stepan Mitkin",
   "license": "Unlicense",
-  "bugs": {
-    "url": "https://github.com/stepan-mitkin/drakonwidget/issues"
+  "author": "Stepan Mitkin",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pragmaticmind/drakonwidget.git"
   },
-  "homepage": "https://github.com/stepan-mitkin/drakonwidget#readme"
+  "homepage": "https://github.com/pragmaticmind/drakonwidget#readme",
+  "bugs": {
+    "url": "https://github.com/pragmaticmind/drakonwidget/issues"
+  },
+  "main": "./libs/drakonwidget.js",
+  "exports": {
+    ".": {
+      "import": "./libs/drakonwidget.mjs",
+      "require": "./libs/drakonwidget.js",
+      "default": "./libs/drakonwidget.js"
+    },
+    "./images/*": "./images/*",
+    "./package.json": "./package.json"
+  },
+  "unpkg": "./libs/drakonwidget.js",
+  "jsdelivr": "./libs/drakonwidget.js",
+  "files": [
+    "libs/drakonwidget.js",
+    "libs/drakonwidget.mjs",
+    "images/*.png",
+    "!images/drakon-widget-hero.png",
+    "!images/favicon.png"
+  ],
+  "scripts": {
+    "build": "node build.js",
+    "test": "node -e \"const c=require('./libs/drakonwidget.js');if(typeof c!=='function'||c.createDrakonWidget!==c)process.exit(1)\" && node --input-type=module -e \"import d,{createDrakonWidget} from 'drakonwidget';if(typeof d!=='function'||createDrakonWidget!==d)process.exit(1)\"",
+    "prepublishOnly": "npm run build && npm test"
+  }
 }
